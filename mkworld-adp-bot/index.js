@@ -19,13 +19,47 @@ import {
 } from './lib/store.js';
 import { calcScore, calcStats, calcCourseRanking } from './lib/score.js';
 import { fetchLoungePlayerStats } from './lib/lounge.js';
-import { processText, getMmrChangeSummaryText, buildMmrMatrixText } from './lib/mmr.js';
+import { parseHeaderInputList, processText, getMmrChangeSummaryText, buildMmrMatrixText } from './lib/mmr.js';
+import {
+  routeOrigins,
+  is12pMode,
+  buildCourseFilterRow,
+  buildCourseSelectRow,
+  buildRankSelectRow,
+  buildActionButtonsRow,
+  buildPickerEmbed
+} from './lib/raceSelectUi.js';
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds] });
+const raceSessions = new Map();
 
-/**
- * 2000文字を超える長文（6v6以上の全メンバー早見表など）をコードブロックを保ったまま分割送信する
- */
+function renderSessionPayload(session, finalized = false) {
+  const embed = buildPickerEmbed({
+    username: session.username,
+    state: session,
+    finalized
+  });
+
+  if (finalized) {
+    return { embeds: [embed], components: [] };
+  }
+
+  const rows = [];
+  if (is12pMode(session)) {
+    rows.push(buildCourseFilterRow(session.id, session.courseFilter));
+  }
+  rows.push(
+    buildCourseSelectRow(session.id, session),
+    buildRankSelectRow(session.id, session.draftRank),
+    buildActionButtonsRow(session.id, session)
+  );
+
+  return {
+    embeds: [embed],
+    components: rows
+  };
+}
+
 async function replyLongCodeBlock(interaction, rawText, ephemeral = false) {
   const MAX_CHUNK = 1900;
   const lines = rawText.split('\n');
@@ -67,35 +101,30 @@ client.on('interactionCreate', async (interaction) => {
     if (interaction.isChatInputCommand()) {
       const userId = interaction.user.id;
 
-      // /race
-      if (interaction.commandName === 'race') {
-        const course = interaction.options.getString('course', true);
-        const rank = interaction.options.getInteger('rank', true);
+      // /race-select
+      if (interaction.commandName === 'race-select') {
+        const count = interaction.options.getInteger('count', true);
         const mode = interaction.options.getString('mode') || 'lounge';
         const season = interaction.options.getString('season') || '';
         const tier = interaction.options.getString('tier') || '';
-        const note = interaction.options.getString('note') || '';
-        const score = calcScore(rank);
 
-        addRaceRecord(userId, { course, rank, score, mode, season, tier, note });
+        const sessionId = `${userId}_${Date.now().toString(36)}`;
+        const session = {
+          id: sessionId,
+          userId,
+          username: interaction.user.username,
+          targetCount: count,
+          meta: { mode, season, tier },
+          entries: [],
+          draftCourse: null,
+          draftRank: null,
+          courseFilter: 'all',
+          routeOrigin: null,
+          coursePage: 0
+        };
 
-        const embed = new EmbedBuilder()
-          .setTitle('レース結果を記録しました')
-          .setColor(0x2ecc71)
-          .addFields(
-            { name: 'コース', value: course, inline: true },
-            { name: '順位 / 点数', value: `${rank}位 (${score} pts)`, inline: true },
-            { name: 'モード', value: mode, inline: true }
-          );
-
-        if (season || tier) {
-          embed.addFields({ name: 'Season / Tier', value: `${season || '-'} / ${tier || '-'}`, inline: true });
-        }
-        if (note) {
-          embed.addFields({ name: 'メモ', value: note, inline: false });
-        }
-
-        await interaction.reply({ embeds: [embed] });
+        raceSessions.set(sessionId, session);
+        await interaction.reply(renderSessionPayload(session, false));
         return;
       }
 
@@ -239,22 +268,24 @@ client.on('interactionCreate', async (interaction) => {
         return;
       }
 
-      // /mmr-calc -> Modal表示
+      // /mmr-calc
       if (interaction.commandName === 'mmr-calc') {
         const format = interaction.options.getString('format', true);
+        const sortBy = interaction.options.getString('sort') || 'mmr_desc';
+
         const modal = new ModalBuilder()
-          .setCustomId(`modal_calc:${format}`)
+          .setCustomId(`modal_calc:${format}:${sortBy}`)
           .setTitle(`MMR Calculation (${format.toUpperCase()})`);
 
         const headerInput = new TextInputBuilder()
           .setCustomId('header_input')
-          .setLabel('24人部屋リスト (例: 1. PlayerA (5000 MMR))')
+          .setLabel('部屋告知文 または 24人リスト (そのまま貼付可)')
           .setStyle(TextInputStyle.Paragraph)
           .setRequired(true);
 
         const scoreInput = new TextInputBuilder()
           .setCustomId('score_input')
-          .setLabel('スコアボード結果 (例: PlayerA 82)')
+          .setLabel('スコアボード結果 (例: ir 92)')
           .setStyle(TextInputStyle.Paragraph)
           .setRequired(true);
 
@@ -266,20 +297,21 @@ client.on('interactionCreate', async (interaction) => {
         return;
       }
 
-      // /mmr-matrix -> Modal表示
+      // /mmr-matrix
       if (interaction.commandName === 'mmr-matrix') {
         const format = interaction.options.getString('format', true);
         const targetRaw = interaction.options.getString('target', true).trim();
         const lang = interaction.options.getString('lang') || 'ja';
+        const sortBy = interaction.options.getString('sort') || 'mmr_desc';
         const targetType = /^\d+$/.test(targetRaw) && format !== 'ffa' ? 'team' : 'player';
 
         const modal = new ModalBuilder()
-          .setCustomId(`modal_matrix:${format}:${targetType}:${lang}:${encodeURIComponent(targetRaw)}`)
+          .setCustomId(`modal_matrix:${format}:${targetType}:${lang}:${sortBy}:${encodeURIComponent(targetRaw)}`)
           .setTitle(`MMR Matrix (${format.toUpperCase()})`);
 
         const headerInput = new TextInputBuilder()
           .setCustomId('header_input')
-          .setLabel('24人部屋リスト (例: 1. PlayerA (5000 MMR))')
+          .setLabel('部屋告知文をそのまま貼り付け (自動抽出・整列)')
           .setStyle(TextInputStyle.Paragraph)
           .setRequired(true);
 
@@ -290,15 +322,158 @@ client.on('interactionCreate', async (interaction) => {
     }
 
     // =====================================
-    // 2. Modal Submissions (MMR Calc & Matrix)
+    // 2. Select Menus (Race Picker)
+    // =====================================
+    if (interaction.isStringSelectMenu() && interaction.customId.startsWith('rselect_')) {
+      const [kind, sessionId] = interaction.customId.split(':');
+      const session = raceSessions.get(sessionId);
+
+      if (!session) {
+        await interaction.reply({ content: 'この選択セッションは期限切れまたは終了しています。', ephemeral: true });
+        return;
+      }
+      if (session.userId !== interaction.user.id) {
+        await interaction.reply({ content: 'この操作パネルは実行者本人のみ使用できます。', ephemeral: true });
+        return;
+      }
+
+      if (kind === 'rselect_mode') {
+        session.courseFilter = interaction.values[0];
+        session.routeOrigin = null;
+        session.coursePage = 0;
+        session.draftCourse = null;
+        await interaction.update(renderSessionPayload(session, false));
+        return;
+      }
+
+      if (kind === 'rselect_course') {
+        const val = interaction.values[0];
+        if (val !== '__none__') {
+          session.draftCourse = val;
+        }
+        await interaction.update(renderSessionPayload(session, false));
+        return;
+      }
+
+      if (kind === 'rselect_rank') {
+        session.draftRank = Number(interaction.values[0]);
+        await interaction.update(renderSessionPayload(session, false));
+        return;
+      }
+    }
+
+    // =====================================
+    // 3. Buttons (Race Picker)
+    // =====================================
+    if (interaction.isButton() && interaction.customId.startsWith('rselect_')) {
+      const [action, sessionId] = interaction.customId.split(':');
+      const session = raceSessions.get(sessionId);
+
+      if (!session) {
+        await interaction.reply({ content: 'この選択セッションは期限切れまたは終了しています。', ephemeral: true });
+        return;
+      }
+      if (session.userId !== interaction.user.id) {
+        await interaction.reply({ content: 'この操作パネルは実行者本人のみ使用できます。', ephemeral: true });
+        return;
+      }
+
+      if (action === 'rselect_page') {
+        session.coursePage += 1;
+        await interaction.update(renderSessionPayload(session, false));
+        return;
+      }
+
+      if (action === 'rselect_origin') {
+        if (!routeOrigins.length) {
+          await interaction.update(renderSessionPayload(session, false));
+          return;
+        }
+        if (!session.routeOrigin) {
+          session.routeOrigin = routeOrigins[0];
+        } else {
+          const idx = routeOrigins.indexOf(session.routeOrigin);
+          session.routeOrigin = idx === -1 || idx + 1 >= routeOrigins.length ? null : routeOrigins[idx + 1];
+        }
+        session.coursePage = 0;
+        session.draftCourse = null;
+        await interaction.update(renderSessionPayload(session, false));
+        return;
+      }
+
+      if (action === 'rselect_add') {
+        if (!session.draftCourse || !session.draftRank || session.entries.length >= session.targetCount) {
+          await interaction.reply({ content: 'コースと順位の両方を選択してください。', ephemeral: true });
+          return;
+        }
+
+        session.entries.push({
+          course: session.draftCourse,
+          rank: session.draftRank,
+          score: calcScore(session.draftRank)
+        });
+        session.draftCourse = null;
+        session.draftRank = null;
+
+        if (session.entries.length >= session.targetCount) {
+          for (const r of session.entries) {
+            addRaceRecord(session.userId, {
+              course: r.course,
+              rank: r.rank,
+              score: r.score,
+              mode: session.meta.mode,
+              season: session.meta.season,
+              tier: session.meta.tier,
+              note: ''
+            });
+          }
+          raceSessions.delete(sessionId);
+          await interaction.update(renderSessionPayload(session, true));
+          return;
+        }
+
+        await interaction.update(renderSessionPayload(session, false));
+        return;
+      }
+
+      if (action === 'rselect_finish') {
+        for (const r of session.entries) {
+          addRaceRecord(session.userId, {
+            course: r.course,
+            rank: r.rank,
+            score: r.score,
+            mode: session.meta.mode,
+            season: session.meta.season,
+            tier: session.meta.tier,
+            note: ''
+          });
+        }
+        raceSessions.delete(sessionId);
+        await interaction.update(renderSessionPayload(session, true));
+        return;
+      }
+
+      if (action === 'rselect_cancel') {
+        raceSessions.delete(sessionId);
+        await interaction.update({
+          content: 'レース登録をキャンセルしました。',
+          embeds: [],
+          components: []
+        });
+        return;
+      }
+    }
+
+    // =====================================
+    // 4. Modal Submissions (MMR Calc & Matrix)
     // =====================================
     if (interaction.type === InteractionType.ModalSubmit) {
       if (interaction.customId.startsWith('modal_calc:')) {
-        const format = interaction.customId.split(':')[1];
+        const [, format, sortBy = 'mmr_desc'] = interaction.customId.split(':');
         const headerText = interaction.fields.getTextInputValue('header_input');
         const scoreText = interaction.fields.getTextInputValue('score_input');
 
-        const res = processText(headerText, scoreText, format);
+        const res = processText(headerText, scoreText, format, sortBy);
         if (!res.ok) {
           const detail =
             res.reason === 'mismatch'
@@ -316,7 +491,7 @@ client.on('interactionCreate', async (interaction) => {
       }
 
       if (interaction.customId.startsWith('modal_matrix:')) {
-        const [, format, targetType, lang, encodedTarget] = interaction.customId.split(':');
+        const [, format, targetType, lang, sortBy, encodedTarget] = interaction.customId.split(':');
         const targetVal = decodeURIComponent(encodedTarget);
         const headerText = interaction.fields.getTextInputValue('header_input');
 
@@ -324,11 +499,20 @@ client.on('interactionCreate', async (interaction) => {
           headerText,
           format,
           { type: targetType, value: targetVal },
-          lang
+          lang,
+          sortBy
         );
 
         if (!matrixRes.ok) {
-          await interaction.reply({ content: matrixRes.message, ephemeral: true });
+          const parsedList = parseHeaderInputList(headerText, format, sortBy);
+          const candidateHint =
+            parsedList.length === 24
+              ? `\n抽出されたメンバー: ${parsedList.map((p) => p.name).join(', ')}`
+              : '';
+          await interaction.reply({
+            content: `${matrixRes.message}${candidateHint}`.slice(0, 1950),
+            ephemeral: true
+          });
           return;
         }
 
