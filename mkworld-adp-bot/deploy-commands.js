@@ -12,22 +12,32 @@ const formatChoices = [
 ];
 
 const modeChoices = [
-  { name: 'Lounge 24P (Lounge 24P)', value: 'lounge' },
+  { name: 'ラウンジ 24P (Lounge)', value: 'lounge' },
   { name: 'Lounge 12P (MKWorld 12P)', value: 'lounge12p' },
-  { name: '大会 (Tournament)', value: 'tournament' },
+  { name: '大会・交流戦 (Tournament)', value: 'tournament' },
   { name: '野良 (Worldwide)', value: 'ww' }
+];
+
+const sortChoices = [
+  { name: 'MMR降順 (自動整列)', value: 'mmr_desc' },
+  { name: '部屋リスト順', value: 'index' }
 ];
 
 const commands = [
   new SlashCommandBuilder()
-    .setName('race')
-    .setDescription('レース結果を1件記録します')
-    .addStringOption((o) => o.setName('course').setDescription('コース名').setRequired(true))
-    .addIntegerOption((o) => o.setName('rank').setDescription('順位 (1〜24)').setMinValue(1).setMaxValue(24).setRequired(true))
+    .setName('race-select')
+    .setDescription('プルダウンでコースと順位を選び、指定レース数分（1〜12）のEmbedで登録します')
+    .addIntegerOption((o) =>
+      o
+        .setName('count')
+        .setDescription('登録するレース数 (1〜12)')
+        .setMinValue(1)
+        .setMaxValue(12)
+        .setRequired(true)
+    )
     .addStringOption((o) => o.setName('mode').setDescription('モード').addChoices(...modeChoices))
     .addStringOption((o) => o.setName('season').setDescription('シーズン (例: 1)'))
-    .addStringOption((o) => o.setName('tier').setDescription('Tier (例: A, B, Master)'))
-    .addStringOption((o) => o.setName('note').setDescription('メモ')),
+    .addStringOption((o) => o.setName('tier').setDescription('Tier (例: A, B, Master)')),
 
   new SlashCommandBuilder()
     .setName('race-undo')
@@ -99,17 +109,22 @@ const commands = [
       o
         .setName('game')
         .setDescription('ゲーム種別')
-        .addChoices({ name: 'MKWorld (24P)', value: 'mkworld' }, { name: 'MKWorld (12P)', value: 'mkworld12p' }, { name: 'MK8DX', value: 'mk8dx' })
+        .addChoices(
+          { name: 'MKWorld (24P)', value: 'mkworld' },
+          { name: 'Lounge 12P (MKWorld 12P)', value: 'lounge12p' },
+          { name: 'MK8DX', value: 'mk8dx' }
+        )
     ),
 
   new SlashCommandBuilder()
     .setName('mmr-calc')
-    .setDescription('24人リストとスコアボードから確定MMR変動を計算します')
-    .addStringOption((o) => o.setName('format').setDescription('対戦形式').setRequired(true).addChoices(...formatChoices)),
+    .setDescription('部屋告知文や24人リストとスコアボードから確定MMR変動を計算します')
+    .addStringOption((o) => o.setName('format').setDescription('対戦形式').setRequired(true).addChoices(...formatChoices))
+    .addStringOption((o) => o.setName('sort').setDescription('整列順').addChoices(...sortChoices)),
 
   new SlashCommandBuilder()
     .setName('mmr-matrix')
-    .setDescription('順位ごとのMMR変動早見表を生成します')
+    .setDescription('部屋告知文を貼って自動整列し、指定プレイヤー/チームのMMR早見表を表示します')
     .addStringOption((o) => o.setName('format').setDescription('対戦形式').setRequired(true).addChoices(...formatChoices))
     .addStringOption((o) => o.setName('target').setDescription('プレイヤー名 または チーム番号（例: 1）').setRequired(true))
     .addStringOption((o) =>
@@ -118,6 +133,7 @@ const commands = [
         .setDescription('出力言語')
         .addChoices({ name: '日本語', value: 'ja' }, { name: 'English', value: 'en' })
     )
+    .addStringOption((o) => o.setName('sort').setDescription('整列順').addChoices(...sortChoices))
 ].map((cmd) => cmd.toJSON());
 
 const rest = new REST({ version: '10' }).setToken(process.env.DISCORD_TOKEN);
