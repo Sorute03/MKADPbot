@@ -5,8 +5,23 @@ const SCORE_TABLE_24P = {
   19: 3, 20: 3, 21: 3, 22: 2, 23: 2, 24: 1
 };
 
-export function calcScore(rank) {
-  return SCORE_TABLE_24P[Number(rank)] || 0;
+const SCORE_TABLE_12P = {
+  1: 15, 2: 12, 3: 10, 4: 9, 5: 8, 6: 7,
+  7: 6,  8: 5,  9: 4,  10: 3, 11: 2, 12: 1
+};
+
+export function is12pScoreMode(modeOrCount) {
+  if (modeOrCount === 12 || modeOrCount === '12' || modeOrCount === '12p') {
+    return true;
+  }
+  const m = String(modeOrCount || '').toLowerCase();
+  return m === 'lounge12p' || m === 'mkworld12p' || m.includes('12p');
+}
+
+export function calcScore(rank, modeOrCount = null) {
+  const r = Number(rank);
+  const table = is12pScoreMode(modeOrCount) ? SCORE_TABLE_12P : SCORE_TABLE_24P;
+  return table[r] || 0;
 }
 
 export function calcStats(records) {
@@ -22,7 +37,7 @@ export function calcStats(records) {
 
   for (const r of records) {
     const rank = Number(r.rank);
-    const score = r.score != null ? Number(r.score) : calcScore(rank);
+    const score = r.score != null ? Number(r.score) : calcScore(rank, r.mode);
     totalScore += score;
     totalRank += rank;
     if (rank === 1) wins++;
