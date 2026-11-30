@@ -85,16 +85,13 @@ function findTargetPlayer(headerList, rawQuery) {
   const q = String(rawQuery || '').trim();
   if (!q) return null;
 
-  // 1. 完全一致
   let found = headerList.find((m) => m.name === q);
   if (found) return found;
 
-  // 2. 大文字小文字を無視した完全一致
   const qLower = q.toLowerCase();
   found = headerList.find((m) => m.name.toLowerCase() === qLower);
   if (found) return found;
 
-  // 3. 部分一致（先頭一致優先、または一意に決まるもの）
   const partialMatches = headerList.filter((m) => m.name.toLowerCase().includes(qLower));
   if (partialMatches.length === 1) return partialMatches[0];
   if (partialMatches.length > 1) {
