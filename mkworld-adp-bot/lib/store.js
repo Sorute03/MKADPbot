@@ -31,7 +31,7 @@ function getUserBucket(store, userId) {
   if (!store.users[userId]) {
     store.users[userId] = {
       races: [],
-      memos: {} // key: `${category}:${course}`
+      memos: {}
     };
   }
   return store.users[userId];
