@@ -12,8 +12,9 @@ const formatChoices = [
 ];
 
 const modeChoices = [
-  { name: 'ラウンジ (Lounge)', value: 'lounge' },
-  { name: '大会・交流戦 (Tournament)', value: 'tournament' },
+  { name: 'Lounge 24P (Lounge 24P)', value: 'lounge' },
+  { name: 'Lounge 12P (MKWorld 12P)', value: 'lounge12p' },
+  { name: '大会 (Tournament)', value: 'tournament' },
   { name: '野良 (Worldwide)', value: 'ww' }
 ];
 
