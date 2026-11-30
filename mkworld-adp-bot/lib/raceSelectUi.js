@@ -370,10 +370,13 @@ export function buildCourseSelectRow(sessionId, state) {
   return new ActionRowBuilder().addComponents(menu);
 }
 
-export function buildRankSelectRow(sessionId, selectedRank = null) {
-  const options = Array.from({ length: 24 }, (_, idx) => {
+export function buildRankSelectRow(sessionId, selectedRank = null, mode = 'lounge') {
+  const is12p = String(mode || '').toLowerCase() === 'lounge12p' || String(mode || '').toLowerCase() === 'mkworld12p';
+  const maxRank = is12p ? 12 : 24;
+
+  const options = Array.from({ length: maxRank }, (_, idx) => {
     const rank = idx + 1;
-    const pts = calcScore(rank);
+    const pts = calcScore(rank, mode);
     return {
       label: `${rank}位 (${pts} pts)`,
       value: String(rank),
@@ -383,7 +386,7 @@ export function buildRankSelectRow(sessionId, selectedRank = null) {
 
   const menu = new StringSelectMenuBuilder()
     .setCustomId(`rselect_rank:${sessionId}`)
-    .setPlaceholder(selectedRank ? `選択中の順位: ${selectedRank}位` : '順位を選択 (1位〜24位)')
+    .setPlaceholder(selectedRank ? `選択中の順位: ${selectedRank}位` : `順位を選択 (1位〜${maxRank}位)`)
     .addOptions(options);
 
   return new ActionRowBuilder().addComponents(menu);
